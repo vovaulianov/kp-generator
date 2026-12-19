@@ -66,6 +66,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .status .ok { color: var(--ok); } .status .warn { color: var(--bad); }
 .banner { border: 1px dashed var(--signal); border-radius: 8px; padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
 .banner p { margin: 0; flex: 1; min-width: 220px; font-size: 13px; }
+.report { border: 1px solid var(--line-2); border-radius: 8px; padding: 10px 12px; display: flex; gap: 10px 14px; align-items: flex-start; font-size: 13px; color: var(--mute); }
+.report > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.report p, .report ul { margin: 0; } .report ul { padding-left: 18px; } .report .label span { text-transform: none; letter-spacing: 0; }
 .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--bone); color: var(--ink); padding: 10px 14px; border-radius: 8px; font-weight: 500; font-size: 13px; z-index: 20; }
 
 /* ---------- document ---------- */
@@ -105,7 +108,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 @page { size: A4; margin: 0; }
 @media print {
   html, body { height: auto; background: #fff; }
-  .form, .top, .banner, .issues, .status, .toast { display: none !important; }
+  .form, .top, .banner, .report, .issues, .status, .toast { display: none !important; }
   .app { display: block; height: auto; } .view { padding: 0; overflow: visible; display: block; }
   #pages { transform: none !important; gap: 0; display: block; height: auto !important; }
   #pagesWrap { height: auto !important; }
@@ -156,6 +159,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
       <h2>Файли</h2>
       <div class="row">
         <button type="button" class="btn small" id="impKp">Відкрити kp.json</button>
+        <button type="button" class="btn small" id="impDocx" title="Готова КП в офіційній формі, файл Word">Відкрити DOCX</button>
         <button type="button" class="btn small" id="expKp">Зберегти kp.json</button>
         <button type="button" class="btn small" id="newKp">Нова КП</button>
       </div>
@@ -164,7 +168,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
         <button type="button" class="btn small" id="expData">Зберегти дані компанії</button>
       </div>
       <p class="note">Реквізити, каталог, печатка й підпис лежать у файлі даних компанії. Він зберігається лише в цьому браузері й нікуди не надсилається.</p>
-      <input type="file" id="file" accept=".json,application/json" hidden>
+      <p class="note">«Відкрити DOCX» читає готову КП в офіційній формі й заповнює форму. Файл можна також перетягнути на сторінку.</p>
+      <input type="file" id="file" accept=".json,application/json,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
     </section>
   </aside>
 
@@ -175,6 +180,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
       <button type="button" class="btn primary" id="print">Зберегти PDF</button>
     </div>
     <div class="banner" id="demo" hidden><p><b>Це демонстраційні дані.</b> Завантаж файл даних своєї компанії, щоб у КП з’явилися реквізити, логотип, каталог, печатка й підпис.</p><button type="button" class="btn small primary" id="impData2">Завантажити дані компанії</button></div>
+    <div class="report" id="report" hidden></div>
     <ul class="issues" id="issues" hidden></ul>
     <div id="pagesWrap"><div id="pages"></div></div>
   </main>
@@ -374,6 +380,7 @@ function render() {
     const pn = el("div", "d-foot d-mono", `Сторінка ${i + 1} з ${pages.length}`); pn.style.textAlign = "right"; abs(pn, ML, 796.9, TW);
     wrap.append(pg);
   });
+  drawReport(R);
   const iss = $("#issues"); iss.textContent = ""; iss.hidden = !R.issues.length; for (const t of R.issues) iss.append(el("li", null, t));
   $("#total").textContent = ""; $("#total").append("Разом: ", el("b", null, money(R.total) + " грн"), " без ПДВ");
   const st = $("#status"); st.textContent = "";
@@ -430,6 +437,7 @@ let fileMode = "";
 function pick(mode) { fileMode = mode; $("#file").click(); }
 $("#file").addEventListener("change", async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return; let j;
+  if (fileMode === "docx" || /\.docx$/i.test(f.name)) return fileMode === "data" ? toast("Це документ Word, а не файл даних компанії.") : openDocx(f);
   try { j = JSON.parse(await f.text()); } catch (err) { return toast("Це не JSON-файл або він пошкоджений."); }
   if (fileMode === "data") {
     if (j.компанія && j.каталог) { DATA = j; }
@@ -442,7 +450,7 @@ $("#file").addEventListener("change", async e => {
     KP = Object.assign(blankKp(), j); if (j.печатка_підпис === undefined) KP.печатка_підпис = true; syncForm(); render();
   }
 });
-$("#impKp").addEventListener("click", () => pick("kp")); $("#impData").addEventListener("click", () => pick("data")); $("#impData2").addEventListener("click", () => pick("data"));
+$("#impKp").addEventListener("click", () => pick("kp")); $("#impDocx").addEventListener("click", () => pick("docx")); $("#impData").addEventListener("click", () => pick("data")); $("#impData2").addEventListener("click", () => pick("data"));
 const baseName = () => { const codes = (LAST ? LAST.items : []).map(p => String(p.код || (p.назва || "").slice(0, 15)).replace(/[^\wА-Яа-яІіЇїЄєҐґ-]/g, "")).join("_"); return `КП_${DATA.компанія.назва_коротка.replace(/[«»"]/g, "").replace(/\s+/g, "_")}_№${KP.номер || "б-н"}${codes ? "_" + codes : ""}`; };
 $("#expKp").addEventListener("click", () => download(baseName() + ".json", JSON.stringify(KP, null, 2)));
 $("#expData").addEventListener("click", () => { if (isDemo) return toast("Зараз відкриті демонстраційні дані."); download("дані-компанії.json", JSON.stringify(DATA)); });
@@ -452,6 +460,169 @@ $("#print").addEventListener("click", () => {
   const t = document.title; document.title = baseName(); const back = () => { document.title = t; window.removeEventListener("afterprint", back); }; window.addEventListener("afterprint", back);
   window.print();
 });
+
+/* ---------------- DOCX import: a КП in the official form → KP ---------------- */
+const clean = s => String(s == null ? "" : s).replace(/[\u200B\u00AD]/g, "").replace(/\s+/g, " ").trim();
+const TWIN = { а: "a", в: "b", е: "e", і: "i", к: "k", м: "m", н: "h", о: "o", р: "p", с: "c", т: "t", у: "y", х: "x" };  /* Cyrillic letters that look like Latin ones */
+const key = s => clean(s).toLowerCase().replace(/[\u00AB\u00BB\u201E\u201C\u201D]/g, '"').replace(/[\u2019\u02BC\u2018\u0060\u00B4]/g, "'").replace(/[\u2010-\u2015\u2212]/g, "-").replace(/[авеікмнорстух]/g, c => TWIN[c]);
+const cut = s => clean(s).replace(/\s*[.,;]$/, "");  /* drops the one closing mark the form puts after a value */
+function numUa(s) {
+  s = String(s).replace(/[\s'\u2019]/g, "");
+  if (/^[1-9]\d{0,2}([.,]\d{3})+$/.test(s)) s = s.replace(/[.,]/g, "");
+  else { const i = Math.max(s.lastIndexOf(","), s.lastIndexOf(".")); if (i >= 0) s = s.slice(0, i).replace(/[.,]/g, "") + "." + s.slice(i + 1); }
+  return Number(s) || 0;
+}
+const MON = ["січ", "лют", "бер", "кві", "тра", "чер", "лип", "сер", "вер", "жов", "лис", "гру"];
+function dateUa(s) {
+  let m = /(\d{1,2})\s*[.\/-]\s*(\d{1,2})\s*[.\/-]\s*(\d{4})/.exec(s), mo = m && Number(m[2]);
+  if (!m && (m = /(\d{1,2})\S?\s+([а-яіїєґ]+)\s+(\d{4})/i.exec(s))) mo = MON.findIndex(x => m[2].toLowerCase().startsWith(x)) + 1;
+  return m && mo ? `${m[1].padStart(2, "0")}.${String(mo).padStart(2, "0")}.${m[3]}` : "";
+}
+/* a DOCX is a ZIP: central directory → main document part → inflate → XML */
+async function docxXml(buf) {
+  const v = new DataView(buf), u8 = new Uint8Array(buf), td = new TextDecoder(), files = {};
+  if (v.getUint32(0) === 0xD0CF11E0) throw new Error("doc");
+  let e = buf.byteLength - 22; while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error("zip");
+  for (let n = v.getUint16(e + 10, true), p = v.getUint32(e + 16, true); n-- > 0 && v.getUint32(p, true) === 0x02014b50;) {
+    const nl = v.getUint16(p + 28, true); files[td.decode(u8.subarray(p + 46, p + 46 + nl))] = [v.getUint16(p + 10, true), v.getUint32(p + 20, true), v.getUint32(p + 42, true)];
+    p += 46 + nl + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+  }
+  const read = async name => {
+    if (!files[name]) throw new Error("zip");
+    const [method, size, off] = files[name], at = off + 30 + v.getUint16(off + 26, true) + v.getUint16(off + 28, true), raw = u8.subarray(at, at + size);
+    if (method === 0) return td.decode(raw); if (method !== 8) throw new Error("zip");
+    let ds; try { ds = new DecompressionStream("deflate-raw"); } catch (err) { throw new Error("ds"); }
+    return td.decode(await new Response(new Blob([raw]).stream().pipeThrough(ds)).arrayBuffer());
+  };
+  const xml = async name => { const d = new DOMParser().parseFromString(await read(name), "application/xml"); if (d.getElementsByTagName("parsererror").length) throw new Error("zip"); return d; };
+  let part = "word/document.xml";
+  if (!files[part]) { const o = [...(await xml("[Content_Types].xml")).getElementsByTagNameNS("*", "Override")].find(o => /\.main\+xml$/.test(o.getAttribute("ContentType") || "")); if (!o) throw new Error("zip"); part = o.getAttribute("PartName").replace(/^\//, ""); }
+  return xml(part);
+}
+/* body → flat list in reading order: {s: line of a paragraph} and {rows: [[cell lines]]} */
+const DX_SKIP = { pPr: 1, rPr: 1, drawing: 1, pict: 1, object: 1, del: 1, moveFrom: 1, Fallback: 1 };
+function docxLines(p) {
+  let s = ""; (function walk(n) { for (const c of n.children) { const k = c.localName;
+    if (k === "t") s += c.textContent; else if (k === "tab") s += "\t"; else if (k === "br" || k === "cr") s += "\n"; else if (k === "noBreakHyphen") s += "-"; else if (!DX_SKIP[k]) walk(c); } })(p);
+  return s.split("\n").map(clean).filter(Boolean);
+}
+function docxItems(body) {
+  const out = [], kids = (n, name, a = []) => { for (const c of n.children) c.localName === name ? a.push(c) : c.localName !== "tbl" && c.localName !== "p" && kids(c, name, a); return a; };
+  (function walk(n) { for (const c of n.children) { const k = c.localName;
+    if (k === "p") for (const s of docxLines(c)) out.push({ s });
+    else if (k === "tbl") out.push({ rows: kids(c, "tr").map(tr => kids(tr, "tc").map(tc => [...tc.getElementsByTagNameNS("*", "p")].flatMap(docxLines))) });
+    else walk(c); } })(body);
+  return out;
+}
+const DASH = "(?:\\s*[\\u2012-\\u2015\\u2212]|\\s-)";
+const RE_BUL = /^[\u25CF\u2022\u25E6\u25CB\u25AA\u25A0\u25A1\u00B7\u2219\u2023\u2043\uF0B7\uF0A7*\u2010-\u2015\u2212-]+\s*/;
+const RE_REF = /вих\.?\s*(?:№|N[o°º]?\.?)\s*(.*?)\s*від\s+(\d{1,2}\s*[.\/-]\s*\d{1,2}\s*[.\/-]\s*\d{4}|\d{1,2}\S?\s+[а-яіїєґ]+\s+\d{4})(?:\s*р(?:оку|\.))?/i;
+const RE_POS = new RegExp("^позиція\\s*№?\\s*\\d+\\s*[.:)]?\\s*(.+?)" + DASH + "\\s*([\\d\\s]*\\d)\\s*шт\\.?\\s*[.,;]?$", "i");
+const RE_TTX = /^тактико[-\u2010-\u2015\s]*технічні\s+характеристики\s+(.+?)(?:\s*\(\s*([\d\s]*\d)\s*шт\.?\s*\))?\s*[.:]?$/i;
+const RE_SUM = /^загальна\s+вартість\s*(?:\(\s*ціна\s*\))?\s*:\s*([\d\s.,]*\d)\s*грн\.?\s*(.*)$/i;
+const RE_PRICE = new RegExp("^(.+?)" + DASH + "\\s*у\\s+кількості\\s+([\\d\\s]*\\d)\\s*шт\\.?(?:" + DASH + "|,)?\\s*([\\d\\s.,]*\\d)\\s*грн\\.?\\s*за\\s+(?:1|одну)\\s*шт", "i");
+const POS_LABEL = { назва_родовий: "назва в родовому відмінку", повне_найменування: "повне найменування", ту: "ТУ", специфікація: "специфікація", уктзед: "код УКТ ЗЕД", нато: "номер НАТО" };
+function parseKpDoc(doc) {
+  const body = doc.getElementsByTagNameNS("*", "body")[0]; if (!body) return null;
+  const its = docxItems(body), kp = {}, pos = [], ttx = [], prices = [], notes = []; let cur = null, tab = null, total = null, subj = "", prev = "", m;
+  const ref = m => { kp.номер = clean(m[1]); const d = dateUa(m[2]); if (d) kp.дата = d; };
+  its.forEach((it, n) => {
+    if (it.rows) {
+      const cells = it.rows.flat(), c = "номер" in kp ? null : cells.find(c => RE_REF.test(c.join(" ")));
+      if (c) { ref(RE_REF.exec(c.join(" "))); const to = cells.filter(x => x !== c).flat().join("\n"); if (to) kp.адресат = to; }
+      else if (tab) tab.rows.push(...it.rows.map(r => [(r[0] || []).join(" "), r.slice(1).map(c => c.join(" ")).filter(Boolean).join(" ")]).filter(r => r[0] || r[1]));
+      return;
+    }
+    const s = it.s.replace(RE_BUL, ""); tab = null; if (/тактико[-\u2010-\u2015\s]*технічні/i.test(s)) cur = null;
+    if (!("номер" in kp) && (m = RE_REF.exec(s))) {  /* the reference line outside a table: the addressee follows it */
+      ref(m); let to = clean(s.slice(m.index + m[0].length));
+      if (!to) { const end = its.findIndex((x, i) => i > n && i <= n + 8 && x.s && /^комерційна\s+пропозиція\.?$/i.test(x.s)); if (end > 0) to = its.slice(n + 1, end).map(x => x.s).filter(Boolean).join("\n"); }
+      if (to) kp.адресат = to;
+    }
+    else if ((m = RE_POS.exec(s))) { cur = { назва: clean(m[1]), к: numUa(m[2]), f: {} }; pos.push(cur); }
+    else if ((m = RE_TTX.exec(s))) { tab = { назва_родовий: clean(m[1]), к: m[2] ? numUa(m[2]) : null, rows: [] }; ttx.push(tab); }
+    else if (cur && (m = /^повне\s+найменування\s*:\s*(.+)$/i.exec(s))) {
+      const a = m[1].split(/,?\s*згідно\s+зі?\s+специфікацією\s*/i), left = a.length > 1 ? clean(a[0]) : cut(a[0]), b = /^(.+?),\s*((?:ДС)?ТУ\s.+)$/.exec(left) || /^(.+),\s*([^,]+)$/.exec(left);
+      cur.f.повне_найменування = b ? clean(b[1]) : left; if (b) cur.f.ту = clean(b[2]); if (a.length > 1) cur.f.специфікація = cut(a.slice(1).join(" "));
+    }
+    else if (cur && (m = /^код\s+згідно\s+з\s+УКТ\s*ЗЕД\s*:\s*(.+)$/i.exec(s))) cur.f.уктзед = cut(m[1]);
+    else if (cur && (m = /^номенклатурний\s+номер\s+НАТО[^:]*:\s*(.+)$/i.exec(s))) cur.f.нато = cut(m[1]);
+    else if ((m = /^логістичний\s+маршрут\s+постачання[^:]*:\s*(.+)$/i.exec(s))) kp.логістика = cut(m[1]);
+    else if ((m = /^строк(?:\s+постачання)?\s*:\s*(.+)$/i.exec(s))) kp.строк = cut(m[1]);
+    else if ((m = /^графік(?:\s+постачання)?\s*:\s*(.+)$/i.exec(s))) kp.графік = cut(m[1]);
+    else if ((m = RE_SUM.exec(s))) { total = numUa(m[1]); kp.сума_прописом = /\([^)]+\)/.test(m[2]); }
+    else if ((m = RE_PRICE.exec(s))) prices.push({ назва: clean(m[1]), к: numUa(m[2]), ціна: numUa(m[3]) });
+    else if ((m = /^умови\s+оплати\s*:\s*(.+)$/i.exec(s))) kp.оплата = cut(m[1]);
+    else if ((m = /пропозиція\s+(?:діє|дійсна)\s+до\s+(.+)$/i.exec(s))) { const d = dateUa(m[1]); if (d) kp.діє_до = d; }
+    else if ((m = /\s*за\s+ДК\s*021\s*:\s*2015/i.exec(s))) {
+      let h = s.slice(0, m.index), k = h.search(/\d{8}\s*-\s*\d/); if (k < 0) { h = prev + " " + h; k = h.search(/\d{8}\s*-\s*\d/); }
+      if (k >= 0) { kp.дк021 = clean(h.slice(k)); subj = clean(h.slice(0, k).replace(/^.*предмета\s+закупівлі\s*:?/i, "")).replace(/,$/, ""); }
+    }
+    prev = s;
+  });
+  /* not a КП in this form: one stray phrase is not enough */
+  if ((pos.length ? 2 : 0) + [kp.дк021, kp.строк, kp.оплата, kp.діє_до, kp.логістика, total != null].filter(Boolean).length < 2) return null;
+
+  const cat = DATA.каталог || {}, nT = ttx.length, take = (a, f) => { const i = a.findIndex(f); return i < 0 ? null : a.splice(i, 1)[0]; };
+  const codes = pos.map(p => Object.keys(cat).find(c => key(cat[c].назва) === key(p.назва)));
+  pos.forEach((p, i) => { const c = cat[codes[i]]; p.t = c ? take(ttx, t => key(t.назва_родовий) === key(c.назва_родовий)) : null; p.pr = take(prices, x => key(x.назва) === key(p.назва)); });
+  pos.forEach(p => { p.t = p.t || ttx.shift(); p.pr = p.pr || prices.shift(); });  /* the rest: in document order */
+  kp.позиції = pos.map((p, i) => {
+    const code = codes[i], c = cat[code], tag = `Позиція ${i + 1} (${p.назва})`, miss = [], out = c ? { код: code, кількість: p.к, ціна: p.pr ? p.pr.ціна : 0 } : { назва: p.назва };
+    if (!c) notes.push(`${tag}: у каталозі такого товару немає, імпортовано як свій товар.`);
+    p.f.назва_родовий = p.t ? p.t.назва_родовий : pos.length === 1 ? subj : "";
+    for (const k in POS_LABEL) { const v = p.f[k], base = c && (c[k] || (k === "нато" ? "відсутній" : ""));
+      if (!v) miss.push(POS_LABEL[k]); else if (!c) out[k] = v;
+      else if (key(v) !== key(base)) { out[k] = v; notes.push(`${tag}: ${POS_LABEL[k]} у файлі — «${v}», у каталозі — «${base || "немає"}»; для цієї КП залишено значення з файлу.`); } }
+    const rows = p.t && p.t.rows.length ? p.t.rows : null, b = (c && c.ттх) || [], eq = (x, y) => key(x[0]) === key(y[0]) && key(x[1]) === key(y[1]);
+    if (!rows) miss.push("таблиця ТТХ"); else if (!c) out.ттх = rows;
+    else if (rows.length !== b.length || rows.some((r, j) => !eq(r, b[j]))) {  /* compared row by row; the note says which rows */
+      const d = rows.filter(r => !b.some(x => eq(x, r))).map(r => `«${r[0]}»`), gone = b.filter(x => !rows.some(r => key(r[0]) === key(x[0]))).length;
+      const what = [d.length ? `змінено або додано: ${d.slice(0, 3).join(", ")}${d.length > 3 ? ` і ще ${d.length - 3}` : ""}` : "", gone ? `прибрано рядків: ${gone}` : ""].filter(Boolean).join("; ") || "інший порядок рядків";
+      out.ттх = rows; notes.push(`${tag}: ТТХ у файлі відрізняються від каталогу (${what}); для цієї КП залишено таблицю з файлу.`);
+    }
+    if (!c) { out.кількість = p.к; out.ціна = p.pr ? p.pr.ціна : 0; }
+    for (const [x, sec] of [[p.t && p.t.к, 2], [p.pr && p.pr.к, 6]]) if (x != null && x !== p.к) notes.push(`${tag}: кількість у розділі 1 — ${p.к} шт., у розділі ${sec} — ${x} шт.; взято з розділу 1.`);
+    if (miss.length) notes.push(`${tag}: у файлі не знайдено поля: ${miss.join(", ")}${c ? "; взято дані каталогу" : ""}.`);
+    if (!p.pr) notes.push(`${tag}: ціну у файлі не знайдено, вкажи її у формі.`);
+    return out;
+  });
+  if (pos.length && nT && nT !== pos.length) notes.push(`Таблиць ТТХ у файлі ${nT}, позицій ${pos.length}: перевір, чи кожна таблиця стоїть біля своєї позиції.`);
+  if (prices.length) notes.push("У розділі 6 рядків із цінами більше, ніж позицій у розділі 1: зайві пропущено.");
+  const sum = kp.позиції.reduce((a, p) => a + Number(p.кількість || 0) * Number(p.ціна || 0), 0);
+  if (total != null && Math.abs(total - sum) > 0.004) notes.push(`Загальна вартість у файлі — ${money(total)} грн, а кількість × ціна дає ${money(sum)} грн; у КП стоятиме ${money(sum)} грн.`);
+  const L = { номер: "вих. №", адресат: "адресат", дк021: "код ДК 021:2015", строк: "строк постачання", графік: "графік", діє_до: "дата «діє до»" }, miss = Object.keys(L).filter(k => !kp[k]).map(k => L[k]);
+  if (!pos.length) miss.push("позиції");
+  if (miss.length) notes.unshift(`У файлі не знайдено: ${miss.join(", ")}.`);
+  if (!kp.дата) notes.push("Дату КП у файлі не знайдено, поставлено сьогоднішню.");
+  for (const [k, t] of [["оплата", "Умови оплати"], ["логістика", "Логістичний маршрут"]]) if (!kp[k]) notes.push(`${t} у файлі не знайдено${(DATA.типово || {})[k] ? ", залишено типове значення" : ""}.`);
+  if (isDemo && pos.length) notes.push("Зараз відкриті демонстраційні дані: після завантаження даних компанії відкрий цей DOCX ще раз, щоб позиції зіставилися з каталогом.");
+  kp.печатка_підпис = ["drawing", "pict"].some(k => body.getElementsByTagNameNS("*", k).length > 0);
+  return { kp, notes };
+}
+let REP = null;  /* report of the last DOCX import; shown while that КП is the open one */
+function drawReport(R) {
+  const r = $("#report"); r.textContent = ""; r.hidden = !REP || REP.kp !== KP; if (r.hidden) return;
+  const box = el("div"), head = el("div", "label", "Імпорт з DOCX · "), x = el("button", "btn small", "Закрити"), n = KP.позиції.length;
+  head.append(el("span", null, REP.name)); x.type = "button"; x.addEventListener("click", () => { REP = null; r.hidden = true; });
+  box.append(head, el("p", null, [`КП №${NBSP}${KP.номер || "—"} від ${KP.дата || "—"}`, (KP.адресат || "без адресата").replace(/\n/g, ", "), `${n} ${form3(n, "позиція", "позиції", "позицій")}`, `${money(R.total)} грн без ПДВ`].join(" · ")));
+  if (REP.notes.length) { const ul = el("ul"); for (const t of REP.notes) ul.append(el("li", null, t)); box.append(ul); }
+  else box.append(el("p", null, "Усі поля прочитано, розбіжностей із каталогом немає."));
+  r.append(box, x);
+}
+async function openDocx(f) {
+  let r;
+  try { r = parseKpDoc(await docxXml(await f.arrayBuffer())); } catch (err) {
+    return toast(err.message === "ds" ? "Цей браузер не вміє розпаковувати DOCX. Онови його або відкрий генератор в актуальному Chrome, Edge, Firefox чи Safari."
+      : err.message === "doc" ? "Це старий формат .doc або файл із паролем. Збережи його у Word як .docx без пароля й відкрий знову." : "Це не DOCX-файл або він пошкоджений.");
+  }
+  if (!r) return toast("Документ не розпізнано як КП в офіційній формі. Поточну КП не змінено.");
+  KP = Object.assign(blankKp(), r.kp); REP = { kp: KP, name: f.name, notes: r.notes }; syncForm(); render();
+  const n = KP.позиції.length; toast(`DOCX прочитано: ${n} ${form3(n, "позиція", "позиції", "позицій")}${r.notes.length ? ", примітки над документом" : ""}.`);
+}
+window.addEventListener("dragover", e => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) e.preventDefault(); });
+window.addEventListener("drop", e => { const f = e.dataTransfer && e.dataTransfer.files[0]; if (!f) return; e.preventDefault(); if (/\.docx$/i.test(f.name)) openDocx(f); else toast("Перетягнути на сторінку можна лише DOCX-файл КП."); });
 
 /* ---------------- boot ---------------- */
 syncForm(); render();

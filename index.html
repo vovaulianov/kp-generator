@@ -13,7 +13,7 @@
 <style>
 /* Document type: the brand face when it is installed on this computer, Geologica as the stand-in */
 @font-face { font-family: "DocSans"; font-weight: 400; src: local("Zlam Book"), local("Zlam-Book"); }
-@font-face { font-family: "DocSans"; font-weight: 500; src: local("Zlam Medium"), local("Zlam-Medium"); }
+@font-face { font-family: "DocSans"; font-weight: 500; src: local("Zlam Semi Bold"), local("Zlam SemiBold"), local("Zlam-SemiBold"); }
 @font-face { font-family: "DocSans"; font-weight: 600; src: local("Zlam Semi Bold"), local("Zlam SemiBold"), local("Zlam-SemiBold"); }
 :root {
   --ink: #0B0B0A; --rail: #131312; --raise: #1B1B19; --line: rgba(238,234,224,.12); --line-2: rgba(238,234,224,.24);
@@ -196,11 +196,11 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const NBSP = " ";
 const LS_DATA = "kpgen.data.v1", LS_KP = "kpgen.kp.v1";
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } } };
-function toast(t) { const e = $("#toast"); e.textContent = t; e.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (e.hidden = true), 3200); }
+function toast(t) { const e = $("#toast"); e.textContent = t; e.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (e.hidden = true), Math.max(3200, t.length * 65)); }
 
 /* ---------------- data ---------------- */
 let DATA = store.get(LS_DATA) || DEMO;
-let isDemo = !store.get(LS_DATA);
+let isDemo = !store.get(LS_DATA) && !DEMO.вбудовано;   /* the private one-file build carries the company data inside */
 const today = () => new Date().toISOString().slice(0, 10);
 const isoToUa = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ""); return m ? `${m[3]}.${m[2]}.${m[1]}` : (s || ""); };
 const uaToIso = s => { const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(s || ""); return m ? `${m[3]}-${m[2]}-${m[1]}` : (s || ""); };
@@ -389,7 +389,8 @@ function render() {
   $("#demo").hidden = !isDemo; fit(); store.set(LS_KP, KP); LAST = R;
 }
 let LAST = null;
-function hasBrandFont() { if (!mctx) mctx = document.createElement("canvas").getContext("2d"); const t = "Комерційна пропозиція 0123"; mctx.font = '400 40px DocSans, monospace'; const a = mctx.measureText(t).width; mctx.font = "400 40px monospace"; return Math.abs(a - mctx.measureText(t).width) > 0.5; }
+function hasBrandFont() { return hasFace(400) && hasFace(600); }
+function hasFace(w) { if (!mctx) mctx = document.createElement("canvas").getContext("2d"); const t = "Комерційна пропозиція 0123"; mctx.font = w + ' 40px DocSans, monospace'; const a = mctx.measureText(t).width; mctx.font = w + " 40px monospace"; return Math.abs(a - mctx.measureText(t).width) > 0.5; }
 function fit() { const w = $("#pagesWrap").clientWidth, p = $("#pages"), pw = 595 * 96 / 72, s = Math.min(1.25, w / pw); p.style.transform = `scale(${s})`; p.style.height = p.scrollHeight * s + "px"; $("#pagesWrap").style.height = p.scrollHeight * s + "px"; }
 new ResizeObserver(() => { $("#pages").style.height = "auto"; fit(); }).observe($("#pagesWrap"));
 let rt = 0; const schedule = () => { clearTimeout(rt); rt = setTimeout(render, 120); };
@@ -434,10 +435,10 @@ $("#addPos").addEventListener("click", () => { const cat = DATA.каталог |
 /* ---------------- files ---------------- */
 function download(name, text) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "application/json" })); a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); }
 let fileMode = "";
-function pick(mode) { fileMode = mode; $("#file").click(); }
+function pick(mode) { fileMode = mode; $("#file").accept = mode === "docx" ? ".docx" : ".json,application/json"; $("#file").click(); }
 $("#file").addEventListener("change", async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return; let j;
-  if (fileMode === "docx" || /\.docx$/i.test(f.name)) return fileMode === "data" ? toast("Це документ Word, а не файл даних компанії.") : openDocx(f);
+  if (fileMode === "docx" || /\.docx$/i.test(f.name)) return fileMode === "data" ? toast("Це документ Word. Сюди потрібен файл даних компанії у форматі .json. Готову КП відкривай кнопкою «Відкрити DOCX».") : openDocx(f);
   try { j = JSON.parse(await f.text()); } catch (err) { return toast("Це не JSON-файл або він пошкоджений."); }
   if (fileMode === "data") {
     if (j.компанія && j.каталог) { DATA = j; }
